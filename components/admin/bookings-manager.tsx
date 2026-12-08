@@ -11,8 +11,16 @@ import {
 	X,
 	Plus,
 	MapPin,
+	FileDown,
+	MessageCircle,
 } from 'lucide-react';
 import { SriLankaLocationPicker } from '@/components/sri-lanka-location-picker';
+import {
+	buildBookingWhatsAppUrl,
+	downloadBookingPdf,
+	type BookingBrandInfo,
+	type BookingPdfPayload,
+} from '@/lib/booking-pdf';
 
 export interface AdminBookingItem {
 	id: string;
@@ -45,6 +53,7 @@ interface BookingsManagerProps {
 	initialBookings: AdminBookingItem[];
 	vehicleOptions: AdminVehicleOption[];
 	smtpConfigured: boolean;
+	brandInfo: BookingBrandInfo;
 }
 
 interface BookingFormState {
@@ -98,6 +107,7 @@ export function BookingsManager({
 	initialBookings,
 	vehicleOptions,
 	smtpConfigured,
+	brandInfo,
 }: BookingsManagerProps) {
 	const [bookings, setBookings] = useState<AdminBookingItem[]>(initialBookings);
 	const [filter, setFilter] = useState<(typeof STATUS_FILTERS)[number]>('ALL');
@@ -211,8 +221,8 @@ export function BookingsManager({
 		}
 	}
 
-	async function runUpdate(emailAction?: 'QUOTE' | 'CONFIRM' | 'DECLINE') {
-		if (!active) return;
+	async function runUpdate(emailAction?: 'QUOTE' | 'CONFIRM' | 'DECLINE'): Promise<AdminBookingItem | null> {
+		if (!active) return null;
 		setBusy(true);
 		setNotice(null);
 
@@ -243,6 +253,7 @@ export function BookingsManager({
 			const data = await res.json();
 			if (!res.ok) {
 				setNotice({ type: 'err', text: data.error || 'Failed to update booking.' });
+				return null;
 			} else {
 				const updated: AdminBookingItem = data.booking;
 				setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
@@ -264,12 +275,92 @@ export function BookingsManager({
 				} else {
 					setNotice({ type: 'ok', text: 'All booking details updated and saved.' });
 				}
+				return updated;
 			}
 		} catch {
 			setNotice({ type: 'err', text: 'Network error while updating booking.' });
+			return null;
 		} finally {
 			setBusy(false);
 		}
+	}
+
+	function buildCurrentPdfPayload(saved?: AdminBookingItem | null): BookingPdfPayload {
+		if (saved) {
+			return {
+				id: saved.id,
+				customerName: saved.customerName,
+				email: saved.email,
+				phone: saved.phone,
+				vehicleLabel: saved.vehicleLabel,
+				pickupLocation: saved.pickupLocation,
+				dropoffLocation: saved.dropoffLocation,
+				startDate: saved.startDate,
+				endDate: saved.endDate,
+				adults: saved.adults,
+				kids: saved.kids,
+				status: saved.status,
+				quotedAmount: saved.quotedAmount,
+				message: saved.message,
+				customerNote: customerMessage || null,
+			};
+		}
+
+		return {
+			id: active?.id,
+			customerName: form.customerName,
+			email: form.email,
+			phone: form.phone,
+			vehicleLabel: form.vehicleLabel,
+			pickupLocation: form.pickupLocation,
+			dropoffLocation: form.dropoffLocation,
+			startDate: form.startDate,
+			endDate: form.endDate || null,
+			adults: Number(form.adults),
+			kids: Number(form.kids),
+			status: form.status,
+			quotedAmount: form.quotedAmount || null,
+			message: form.message || null,
+			customerNote: customerMessage || null,
+		};
+	}
+
+	async function handleSaveAndDownloadPdf() {
+		if (active) {
+			const updated = await runUpdate();
+			if (!updated) return;
+			const fileName = downloadBookingPdf(buildCurrentPdfPayload(updated), brandInfo);
+			setNotice({
+				type: 'ok',
+				text: `Booking saved and PDF downloaded (${fileName}). Click "Open in WhatsApp" to send it to the client.`,
+			});
+		} else {
+			const fileName = downloadBookingPdf(buildCurrentPdfPayload(), brandInfo);
+			setNotice({
+				type: 'ok',
+				text: `PDF downloaded (${fileName}).`,
+			});
+		}
+	}
+
+	function handleDownloadPdfOnly() {
+		const fileName = downloadBookingPdf(buildCurrentPdfPayload(), brandInfo);
+		setNotice({
+			type: 'ok',
+			text: `PDF downloaded (${fileName}). Click "Open in WhatsApp" to attach and send it.`,
+		});
+	}
+
+	function handleOpenWhatsApp() {
+		const url = buildBookingWhatsAppUrl(buildCurrentPdfPayload(), brandInfo);
+		if (!url) {
+			setNotice({
+				type: 'err',
+				text: 'Please enter a valid client Phone / WhatsApp number first.',
+			});
+			return;
+		}
+		window.open(url, '_blank', 'noopener,noreferrer');
 	}
 
 	async function handleDelete(b: AdminBookingItem) {
@@ -601,7 +692,7 @@ export function BookingsManager({
 
 						{activeId !== 'new' && (
 							<label className="adm-field">
-								<span>Optional Personal Note Included in Outgoing Email</span>
+								<span>Optional Personal Note (Included in Email, PDF &amp; WhatsApp)</span>
 								<textarea
 									className="adm-textarea"
 									rows={2}
@@ -657,6 +748,61 @@ export function BookingsManager({
 								</button>
 							</>
 						)}
+					</div>
+
+					{/* WhatsApp & PDF Section */}
+					<div
+						style={{
+							borderTop: '1px solid var(--border, #e5e7eb)',
+							paddingTop: 14,
+							marginTop: 4,
+							display: 'flex',
+							flexDirection: 'column',
+							gap: 10,
+						}}
+					>
+						<div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+							<span className="adm-kicker" style={{ margin: 0 }}>
+								WHATSAPP &amp; PDF DISPATCH
+							</span>
+							<span className="adm-subtext">
+								Save &amp; download the booking PDF, then open WhatsApp to attach and send it to{' '}
+								<strong>{form.phone || 'the client'}</strong>.
+							</span>
+						</div>
+
+						<div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+							{activeId !== 'new' && (
+								<button
+									type="button"
+									disabled={busy}
+									onClick={handleSaveAndDownloadPdf}
+									className="adm-btn adm-btn-secondary"
+								>
+									<FileDown size={15} />
+									<span>{busy ? 'Saving...' : 'Save & Download PDF'}</span>
+								</button>
+							)}
+							<button
+								type="button"
+								disabled={busy}
+								onClick={handleDownloadPdfOnly}
+								className="adm-btn adm-btn-ghost"
+							>
+								<FileDown size={15} />
+								<span>Download Booking PDF</span>
+							</button>
+							<button
+								type="button"
+								disabled={busy || !form.phone.trim()}
+								onClick={handleOpenWhatsApp}
+								className="adm-btn"
+								style={{ background: '#25D366', color: '#fff' }}
+							>
+								<MessageCircle size={15} />
+								<span>Open Client in WhatsApp</span>
+							</button>
+						</div>
 					</div>
 				</form>
 			)}

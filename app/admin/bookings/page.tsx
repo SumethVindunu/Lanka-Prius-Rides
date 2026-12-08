@@ -1,17 +1,19 @@
 import { prisma, isDatabaseConfigured } from '@/lib/prisma';
 import { getEmailSettingsView } from '@/lib/mail-settings';
+import { getSiteSettings } from '@/lib/site-settings';
 import { getAllVehiclesAdmin } from '@/lib/transport-data';
 import { BookingsManager, type AdminBookingItem } from '@/components/admin/bookings-manager';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminBookingsPage() {
-	const [rows, emailSettings, vehicles] = await Promise.all([
+	const [rows, emailSettings, vehicles, siteSettings] = await Promise.all([
 		isDatabaseConfigured()
 			? prisma.booking.findMany({ orderBy: { createdAt: 'desc' } }).catch(() => [])
 			: Promise.resolve([]),
 		getEmailSettingsView(),
 		getAllVehiclesAdmin(),
+		getSiteSettings(),
 	]);
 
 	const serialized: AdminBookingItem[] = rows.map((b) => ({
@@ -58,6 +60,13 @@ export default async function AdminBookingsPage() {
 				initialBookings={serialized}
 				vehicleOptions={vehicleOptions}
 				smtpConfigured={Boolean(emailSettings.smtpEmail && emailSettings.hasSmtpPassword)}
+				brandInfo={{
+					appName: siteSettings.appName,
+					tagline: siteSettings.tagline,
+					phonePrimary: siteSettings.phonePrimary,
+					contactEmail: siteSettings.bookingsEmail || siteSettings.contactEmail,
+					officeAddress: siteSettings.officeAddress,
+				}}
 			/>
 		</div>
 	);
