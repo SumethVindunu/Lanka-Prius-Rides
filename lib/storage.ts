@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { put, del } from '@vercel/blob';
 import { prisma, isDatabaseConfigured } from './prisma';
 import { ALLOWED_UPLOAD_FOLDERS, type UploadFolder } from './upload-folders';
 
@@ -187,4 +188,97 @@ export class LocalMediaStorage implements MediaStorage {
 	}
 }
 
-export const mediaStorage: MediaStorage = new LocalMediaStorage();
+export class VercelBlobMediaStorage implements MediaStorage {
+	async upload(file: File, folder: UploadFolder, altText?: string): Promise<UploadedMediaResult> {
+		if (!ALLOWED_UPLOAD_FOLDERS.includes(folder)) {
+			throw new Error(`Invalid upload folder: ${folder}`);
+		}
+		if (file.size <= 0) {
+			throw new Error('Uploaded file is empty.');
+		}
+		if (file.size > MAX_UPLOAD_BYTES) {
+			throw new Error('File exceeds the 8 MB upload limit.');
+		}
+
+		const arrayBuffer = await file.arrayBuffer();
+		const buffer = Buffer.from(arrayBuffer);
+		const detected = detectValidatedFormat(buffer);
+		if (!detected) {
+			throw new Error(
+				'Unsupported or invalid image file. Allowed formats: JPEG, PNG, WebP, GIF, SVG, ICO.'
+			);
+		}
+
+		const base = sanitizeBaseName(file.name);
+		const suffix = crypto.randomBytes(4).toString('hex');
+		const filename = `${Date.now()}-${base}-${suffix}.${detected.ext}`;
+		const pathname = `uploads/${folder}/${filename}`;
+
+		const blob = await put(pathname, buffer, {
+			access: 'public',
+			contentType: detected.mimeType,
+		});
+
+		let createdId: string | undefined;
+
+		if (isDatabaseConfigured()) {
+			try {
+				const record = await prisma.mediaAsset.create({
+					data: {
+						filename,
+						url: blob.url,
+						mimeType: detected.mimeType,
+						size: buffer.length,
+						folder,
+						altText: altText?.trim() || null,
+					},
+				});
+				createdId = record.id;
+			} catch {
+				// Non-fatal if MediaAsset write fails
+			}
+		}
+
+		return {
+			id: createdId,
+			filename,
+			url: blob.url,
+			mimeType: detected.mimeType,
+			size: buffer.length,
+			folder,
+			altText: altText?.trim() || null,
+		};
+	}
+
+	async remove(idOrUrl: string): Promise<void> {
+		let fileUrl = idOrUrl;
+
+		if (isDatabaseConfigured()) {
+			try {
+				const asset = await prisma.mediaAsset.findFirst({
+					where: {
+						OR: [{ id: idOrUrl }, { url: idOrUrl }],
+					},
+				});
+				if (asset) {
+					fileUrl = asset.url;
+					await prisma.mediaAsset.delete({ where: { id: asset.id } });
+				}
+			} catch {
+				// Ignore DB lookup errors
+			}
+		}
+
+		if (fileUrl.startsWith('https://')) {
+			try {
+				await del(fileUrl);
+			} catch {
+				// Blob may already be deleted
+			}
+		}
+	}
+}
+
+export const mediaStorage: MediaStorage = process.env.BLOB_READ_WRITE_TOKEN
+	? new VercelBlobMediaStorage()
+	: new LocalMediaStorage();
