@@ -1,0 +1,218 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String?
+  passwordHash String
+  role         String   @default("ADMIN")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model SiteSettings {
+  id                String   @id @default("default")
+  appName           String   @default("Lanka Rides")
+  shortName         String   @default("Lanka Rides")
+  tagline           String   @default("Private Rides · Local Knowledge")
+  logoLightUrl      String?
+  logoDarkUrl       String?
+  faviconUrl        String?
+  accentColor       String   @default("#f97316")
+  phonePrimary      String   @default("+94 11 234 5678")
+  phoneSecondary    String?  @default("+94 77 123 4567")
+  whatsappNumber    String?  @default("+94771234567")
+  showWhatsappFloat Boolean  @default(true)
+  contactEmail      String   @default("hello@lankarides.lk")
+  bookingsEmail     String?  @default("bookings@lankarides.lk")
+  workingHours      String   @default("24/7")
+  officeAddress     String   @default("Colombo, Sri Lanka")
+  mapsUrl           String?
+  instagramUrl      String?
+  facebookUrl       String?
+  linkedinUrl       String?
+  copyrightText     String   @default("LANKA RIDES, ALL RIGHTS RESERVED.")
+  seoTitle          String   @default("Lanka Rides | Private Drivers & Island Tours in Sri Lanka")
+  seoDescription    String   @default("From airport pickups to custom island tours, explore Sri Lanka with a trusted local driver.")
+  seoKeywords       Json?
+  heroContent       Json?
+  aboutContent      Json?
+  preFooterContent  Json?
+  updatedBy         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model EmailSettings {
+  id              String   @id @default("default")
+  smtpEmail       String?
+  smtpPasswordEnc String?  @db.Text
+  companyName     String   @default("Lanka Rides")
+  senderName      String   @default("Lanka Rides Bookings Team")
+  senderRole      String   @default("Travel Coordinator")
+  officePhone     String?
+  mobilePhone     String?
+  websiteUrl      String?
+  updatedBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Vehicle {
+  id          String        @id @default(cuid())
+  name        String
+  slug        String        @unique
+  subtitle    String
+  category    String
+  ratePerKm   Int
+  currency    String        @default("LKR")
+  seats       Int           @default(4)
+  luggage     Int           @default(3)
+  rating      Float         @default(4.9)
+  reviewCount Int           @default(100)
+  description String        @db.Text
+  imageUrl    String?
+  gallery     Json?
+  features    Json?
+  featured    Boolean       @default(true)
+  status      ContentStatus @default(PUBLISHED)
+  sortOrder   Int           @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  bookings    Booking[]
+}
+
+model Service {
+  id            String        @id @default(cuid())
+  title         String
+  slug          String        @unique
+  summary       String        @db.Text
+  icon          String        @default("plane")
+  isHighlighted Boolean       @default(false)
+  status        ContentStatus @default(PUBLISHED)
+  sortOrder     Int           @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model Destination {
+  id               String        @id @default(cuid())
+  name             String
+  slug             String        @unique
+  kicker           String
+  tagline          String
+  district         String
+  rating           Float         @default(4.9)
+  shortDescription String        @db.Text
+  fullDescription  String?       @db.Text
+  heroImageUrl     String?
+  gallery          Json?
+  activities       Json?
+  facts            Json?
+  sidebarMeta      Json?
+  featured         Boolean       @default(false)
+  status           ContentStatus @default(PUBLISHED)
+  sortOrder        Int           @default(0)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+}
+
+model TourPackage {
+  id              String        @id @default(cuid())
+  title           String
+  slug            String        @unique
+  routeLabel      String
+  vehicleLabel    String
+  duration        String
+  priceLabel      String?
+  summary         String        @db.Text
+  imageUrl        String?
+  destinationSlug String?
+  showInPreFooter Boolean       @default(false)
+  featured        Boolean       @default(true)
+  status          ContentStatus @default(PUBLISHED)
+  sortOrder       Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model FaqItem {
+  id        String        @id @default(cuid())
+  question  String
+  answer    String        @db.Text
+  status    ContentStatus @default(PUBLISHED)
+  sortOrder Int           @default(0)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+}
+
+model Booking {
+  id              String        @id @default(cuid())
+  customerName    String
+  email           String
+  phone           String
+  vehicleId       String?
+  vehicleLabel    String
+  pickupLocation  String
+  dropoffLocation String
+  startDate       DateTime
+  endDate         DateTime?
+  adults          Int           @default(2)
+  kids            Int           @default(0)
+  message         String?       @db.Text
+  status          BookingStatus @default(NEW)
+  quotedAmount    String?
+  adminNote       String?       @db.Text
+  respondedAt     DateTime?
+  respondedBy     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  vehicle         Vehicle?      @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+}
+
+model Testimonial {
+  id           String        @id @default(cuid())
+  travelerName String
+  country      String?
+  rating       Int           @default(5)
+  quote        String        @db.Text
+  photoUrl     String?
+  status       ContentStatus @default(PUBLISHED)
+  sortOrder    Int           @default(0)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model MediaAsset {
+  id         String   @id @default(cuid())
+  filename   String
+  url        String
+  mimeType   String
+  size       Int?
+  altText    String?
+  folder     String?
+  uploadedAt DateTime @default(now())
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum BookingStatus {
+  NEW
+  QUOTED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
