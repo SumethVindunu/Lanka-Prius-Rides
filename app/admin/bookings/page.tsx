@@ -7,13 +7,34 @@ import { BookingsManager, type AdminBookingItem } from '@/components/admin/booki
 export const dynamic = 'force-dynamic';
 
 export default async function AdminBookingsPage() {
-	const [rows, emailSettings, vehicles, siteSettings] = await Promise.all([
-		isDatabaseConfigured()
-			? prisma.booking.findMany({ orderBy: { createdAt: 'desc' } }).catch(() => [])
-			: Promise.resolve([]),
+	const loadBookings = async () => {
+		if (!isDatabaseConfigured()) return [];
+		if (prisma.driver) {
+			try {
+				return await prisma.booking.findMany({
+					orderBy: { createdAt: 'desc' },
+					include: { driver: true },
+				});
+			} catch {
+				// Fallback if Prisma Client has not been regenerated yet
+			}
+		}
+		return prisma.booking
+			.findMany({ orderBy: { createdAt: 'desc' } })
+			.then((items) => items.map((item) => ({ ...item, driver: null })))
+			.catch(() => []);
+	};
+
+	const [rows, emailSettings, vehicles, siteSettings, drivers] = await Promise.all([
+		loadBookings(),
 		getEmailSettingsView(),
 		getAllVehiclesAdmin(),
 		getSiteSettings(),
+		isDatabaseConfigured() && prisma.driver
+			? prisma.driver
+					.findMany({ orderBy: [{ isActive: 'desc' }, { name: 'asc' }] })
+					.catch(() => [])
+			: Promise.resolve([]),
 	]);
 
 	const serialized: AdminBookingItem[] = rows.map((b) => ({
@@ -23,6 +44,18 @@ export default async function AdminBookingsPage() {
 		phone: b.phone,
 		vehicleId: b.vehicleId,
 		vehicleLabel: b.vehicleLabel,
+		driverId: 'driverId' in b ? (b.driverId ?? null) : null,
+		driver: b.driver
+			? {
+					id: b.driver.id,
+					name: b.driver.name,
+					phone: b.driver.phone,
+					languages: b.driver.languages,
+					licenseNumber: b.driver.licenseNumber,
+					photoUrl: b.driver.photoUrl,
+					isActive: b.driver.isActive,
+				}
+			: null,
 		pickupLocation: b.pickupLocation,
 		dropoffLocation: b.dropoffLocation,
 		startDate: b.startDate.toISOString(),
@@ -43,6 +76,16 @@ export default async function AdminBookingsPage() {
 		label: `${v.name} (${v.currency} ${v.ratePerKm}/km)`,
 	}));
 
+	const driverOptions = drivers.map((d) => ({
+		id: d.id,
+		name: d.name,
+		phone: d.phone,
+		languages: d.languages,
+		licenseNumber: d.licenseNumber,
+		photoUrl: d.photoUrl,
+		isActive: d.isActive,
+	}));
+
 	return (
 		<div className="adm-stack">
 			<div className="adm-page-header">
@@ -59,6 +102,7 @@ export default async function AdminBookingsPage() {
 			<BookingsManager
 				initialBookings={serialized}
 				vehicleOptions={vehicleOptions}
+				driverOptions={driverOptions}
 				smtpConfigured={Boolean(emailSettings.smtpEmail && emailSettings.hasSmtpPassword)}
 				brandInfo={{
 					appName: siteSettings.appName,

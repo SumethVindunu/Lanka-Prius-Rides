@@ -10,6 +10,7 @@ const updateBookingSchema = z.object({
 	phone: z.string().trim().min(3, 'Phone / WhatsApp number is required.').max(60).optional(),
 	vehicleId: z.string().trim().nullable().optional(),
 	vehicleLabel: z.string().trim().min(1, 'Vehicle label is required.').max(140).optional(),
+	driverId: z.string().trim().nullable().optional(),
 	pickupLocation: z.string().trim().min(1, 'Pickup location is required.').max(250).optional(),
 	dropoffLocation: z.string().trim().min(1, 'Drop-off location is required.').max(250).optional(),
 	startDate: z
@@ -76,6 +77,18 @@ export async function PATCH(
 			}
 		}
 
+		let resolvedDriverId = existing.driverId;
+		if (d.driverId !== undefined) {
+			if (!d.driverId) {
+				resolvedDriverId = null;
+			} else {
+				const foundDriver = await prisma.driver
+					.findUnique({ where: { id: d.driverId }, select: { id: true } })
+					.catch(() => null);
+				resolvedDriverId = foundDriver?.id ?? null;
+			}
+		}
+
 		const updated = await prisma.booking.update({
 			where: { id },
 			data: {
@@ -84,6 +97,7 @@ export async function PATCH(
 				phone: d.phone ?? existing.phone,
 				vehicleId: resolvedVehicleId,
 				vehicleLabel: d.vehicleLabel ?? existing.vehicleLabel,
+				driverId: resolvedDriverId,
 				pickupLocation: d.pickupLocation ?? existing.pickupLocation,
 				dropoffLocation: d.dropoffLocation ?? existing.dropoffLocation,
 				startDate: d.startDate ? new Date(d.startDate) : existing.startDate,
@@ -106,6 +120,7 @@ export async function PATCH(
 						}
 					: {}),
 			},
+			include: { driver: true },
 		});
 
 		let emailResult: { sent: boolean; error?: string } | null = null;

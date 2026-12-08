@@ -22,6 +22,16 @@ import {
 	type BookingPdfPayload,
 } from '@/lib/booking-pdf';
 
+export interface AdminDriverOption {
+	id: string;
+	name: string;
+	phone: string;
+	languages: string | null;
+	licenseNumber: string | null;
+	photoUrl: string | null;
+	isActive: boolean;
+}
+
 export interface AdminBookingItem {
 	id: string;
 	customerName: string;
@@ -29,6 +39,8 @@ export interface AdminBookingItem {
 	phone: string;
 	vehicleId: string | null;
 	vehicleLabel: string;
+	driverId: string | null;
+	driver?: AdminDriverOption | null;
 	pickupLocation: string;
 	dropoffLocation: string;
 	startDate: string;
@@ -52,6 +64,7 @@ export interface AdminVehicleOption {
 interface BookingsManagerProps {
 	initialBookings: AdminBookingItem[];
 	vehicleOptions: AdminVehicleOption[];
+	driverOptions: AdminDriverOption[];
 	smtpConfigured: boolean;
 	brandInfo: BookingBrandInfo;
 }
@@ -62,6 +75,7 @@ interface BookingFormState {
 	phone: string;
 	vehicleId: string;
 	vehicleLabel: string;
+	driverId: string;
 	pickupLocation: string;
 	dropoffLocation: string;
 	startDate: string;
@@ -90,6 +104,7 @@ function bookingToFormState(b: AdminBookingItem): BookingFormState {
 		phone: b.phone,
 		vehicleId: b.vehicleId || '',
 		vehicleLabel: b.vehicleLabel,
+		driverId: b.driverId || '',
 		pickupLocation: b.pickupLocation,
 		dropoffLocation: b.dropoffLocation,
 		startDate: toDateInputValue(b.startDate),
@@ -106,6 +121,7 @@ function bookingToFormState(b: AdminBookingItem): BookingFormState {
 export function BookingsManager({
 	initialBookings,
 	vehicleOptions,
+	driverOptions,
 	smtpConfigured,
 	brandInfo,
 }: BookingsManagerProps) {
@@ -125,6 +141,7 @@ export function BookingsManager({
 					phone: '',
 					vehicleId: vehicleOptions[0]?.id || '',
 					vehicleLabel: vehicleOptions[0]?.label || 'Private Vehicle',
+					driverId: '',
 					pickupLocation: 'Bandaranaike International Airport (CMB)',
 					dropoffLocation: '',
 					startDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
@@ -159,6 +176,7 @@ export function BookingsManager({
 			phone: '',
 			vehicleId: vehicleOptions[0]?.id || '',
 			vehicleLabel: vehicleOptions[0]?.label || 'Private Vehicle',
+			driverId: '',
 			pickupLocation: 'Bandaranaike International Airport (CMB)',
 			dropoffLocation: '',
 			startDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
@@ -198,6 +216,7 @@ export function BookingsManager({
 				body: JSON.stringify({
 					...form,
 					vehicleId: form.vehicleId || null,
+					driverId: form.driverId || null,
 					endDate: form.endDate || null,
 					message: form.message || null,
 					quotedAmount: form.quotedAmount || null,
@@ -236,6 +255,7 @@ export function BookingsManager({
 					phone: form.phone,
 					vehicleId: form.vehicleId || null,
 					vehicleLabel: form.vehicleLabel,
+					driverId: form.driverId || null,
 					pickupLocation: form.pickupLocation,
 					dropoffLocation: form.dropoffLocation,
 					startDate: form.startDate,
@@ -285,7 +305,14 @@ export function BookingsManager({
 		}
 	}
 
+	function resolveSelectedDriver(saved?: AdminBookingItem | null) {
+		if (saved?.driver) return saved.driver;
+		if (!form.driverId) return null;
+		return driverOptions.find((d) => d.id === form.driverId) || active?.driver || null;
+	}
+
 	function buildCurrentPdfPayload(saved?: AdminBookingItem | null): BookingPdfPayload {
+		const assignedDriver = resolveSelectedDriver(saved);
 		if (saved) {
 			return {
 				id: saved.id,
@@ -303,6 +330,7 @@ export function BookingsManager({
 				quotedAmount: saved.quotedAmount,
 				message: saved.message,
 				customerNote: customerMessage || null,
+				driver: assignedDriver,
 			};
 		}
 
@@ -322,6 +350,7 @@ export function BookingsManager({
 			quotedAmount: form.quotedAmount || null,
 			message: form.message || null,
 			customerNote: customerMessage || null,
+			driver: assignedDriver,
 		};
 	}
 
@@ -329,13 +358,13 @@ export function BookingsManager({
 		if (active) {
 			const updated = await runUpdate();
 			if (!updated) return;
-			const fileName = downloadBookingPdf(buildCurrentPdfPayload(updated), brandInfo);
+			const fileName = await downloadBookingPdf(buildCurrentPdfPayload(updated), brandInfo);
 			setNotice({
 				type: 'ok',
 				text: `Booking saved and PDF downloaded (${fileName}). Click "Open in WhatsApp" to send it to the client.`,
 			});
 		} else {
-			const fileName = downloadBookingPdf(buildCurrentPdfPayload(), brandInfo);
+			const fileName = await downloadBookingPdf(buildCurrentPdfPayload(), brandInfo);
 			setNotice({
 				type: 'ok',
 				text: `PDF downloaded (${fileName}).`,
@@ -343,8 +372,8 @@ export function BookingsManager({
 		}
 	}
 
-	function handleDownloadPdfOnly() {
-		const fileName = downloadBookingPdf(buildCurrentPdfPayload(), brandInfo);
+	async function handleDownloadPdfOnly() {
+		const fileName = await downloadBookingPdf(buildCurrentPdfPayload(), brandInfo);
 		setNotice({
 			type: 'ok',
 			text: `PDF downloaded (${fileName}). Click "Open in WhatsApp" to attach and send it.`,
@@ -657,6 +686,75 @@ export function BookingsManager({
 						</label>
 					</div>
 
+					{/* Assigned Driver Selection */}
+					<div className="adm-grid-2">
+						<label className="adm-field">
+							<span>Assign Driver (Included in Email, PDF &amp; WhatsApp)</span>
+							<select
+								className="adm-select"
+								value={form.driverId}
+								onChange={(e) => setForm({ ...form, driverId: e.target.value })}
+							>
+								<option value="">No driver assigned yet</option>
+								{driverOptions.map((d) => (
+									<option key={d.id} value={d.id}>
+										{d.name} ({d.phone}){!d.isActive ? ' [Inactive]' : ''}
+									</option>
+								))}
+							</select>
+						</label>
+
+						<div className="adm-field">
+							<span>Selected Driver Preview</span>
+							{(() => {
+								const sel = resolveSelectedDriver();
+								if (!sel) {
+									return (
+										<div className="adm-subtext" style={{ paddingTop: 10 }}>
+											Select a driver from the dropdown, or add drivers under{' '}
+											<a href="/admin/drivers" style={{ textDecoration: 'underline', fontWeight: 600 }}>
+												Drivers
+											</a>
+											.
+										</div>
+									);
+								}
+								return (
+									<div
+										style={{
+											display: 'flex',
+											alignItems: 'center',
+											gap: 10,
+											padding: '6px 10px',
+											borderRadius: 10,
+											border: '1px solid var(--border, #e5e7eb)',
+											background: '#fafafa',
+										}}
+									>
+										{sel.photoUrl && (
+											<img
+												src={sel.photoUrl}
+												alt={sel.name}
+												style={{
+													width: 34,
+													height: 34,
+													borderRadius: '50%',
+													objectFit: 'cover',
+												}}
+											/>
+										)}
+										<div style={{ fontSize: 13 }}>
+											<strong>{sel.name}</strong> · {sel.phone}
+											{sel.licenseNumber ? (
+												<div className="adm-subtext">License: {sel.licenseNumber}</div>
+											) : null}
+										</div>
+									</div>
+								);
+							})()}
+						</div>
+					</div>
+
 					{/* Quote & Notes */}
 					<div className="adm-grid-2">
 						<label className="adm-field">
@@ -841,6 +939,11 @@ export function BookingsManager({
 											{new Date(b.startDate).toLocaleDateString('en-GB')}
 											{b.endDate ? ` → ${new Date(b.endDate).toLocaleDateString('en-GB')}` : ''}
 										</div>
+										{b.driver && (
+											<div className="adm-subtext">
+												Driver: <strong>{b.driver.name}</strong>
+											</div>
+										)}
 									</td>
 									<td>{b.quotedAmount || <span className="adm-subtext">—</span>}</td>
 									<td>

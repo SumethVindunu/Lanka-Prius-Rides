@@ -9,6 +9,7 @@ const createAdminBookingSchema = z.object({
 	phone: z.string().trim().min(3, 'Phone / WhatsApp number is required.').max(60),
 	vehicleId: z.string().trim().nullable().optional(),
 	vehicleLabel: z.string().trim().min(1, 'Vehicle label is required.').max(140),
+	driverId: z.string().trim().nullable().optional(),
 	pickupLocation: z.string().trim().min(1, 'Pickup location is required.').max(250),
 	dropoffLocation: z.string().trim().min(1, 'Drop-off location is required.').max(250),
 	startDate: z.string().refine((val) => !Number.isNaN(Date.parse(val)), 'Valid start date is required.'),
@@ -36,6 +37,7 @@ export async function GET() {
 	try {
 		const bookings = await prisma.booking.findMany({
 			orderBy: { createdAt: 'desc' },
+			include: { driver: true },
 		});
 		return NextResponse.json({ bookings });
 	} catch {
@@ -70,6 +72,14 @@ export async function POST(request: NextRequest) {
 			resolvedVehicleId = foundVeh?.id ?? null;
 		}
 
+		let resolvedDriverId: string | null = null;
+		if (d.driverId) {
+			const foundDriver = await prisma.driver
+				.findUnique({ where: { id: d.driverId }, select: { id: true } })
+				.catch(() => null);
+			resolvedDriverId = foundDriver?.id ?? null;
+		}
+
 		const created = await prisma.booking.create({
 			data: {
 				customerName: d.customerName,
@@ -77,6 +87,7 @@ export async function POST(request: NextRequest) {
 				phone: d.phone,
 				vehicleId: resolvedVehicleId,
 				vehicleLabel: d.vehicleLabel,
+				driverId: resolvedDriverId,
 				pickupLocation: d.pickupLocation,
 				dropoffLocation: d.dropoffLocation,
 				startDate: new Date(d.startDate),
@@ -88,6 +99,7 @@ export async function POST(request: NextRequest) {
 				quotedAmount: d.quotedAmount || null,
 				adminNote: d.adminNote || null,
 			},
+			include: { driver: true },
 		});
 
 		return NextResponse.json({ booking: created }, { status: 201 });

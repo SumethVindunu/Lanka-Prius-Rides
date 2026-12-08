@@ -6,7 +6,11 @@ export function isDatabaseConfigured(): boolean {
 	return Boolean(process.env.DATABASE_URL?.trim());
 }
 
-export const prisma = prismaGlobal.prisma ?? new PrismaClient();
+const existingClient = prismaGlobal.prisma;
+const hasDriverModel =
+	existingClient && typeof (existingClient as unknown as { driver?: unknown }).driver === 'object';
+
+export const prisma = hasDriverModel ? existingClient : new PrismaClient();
 
 if (process.env.NODE_ENV !== 'production') {
 	prismaGlobal.prisma = prisma;

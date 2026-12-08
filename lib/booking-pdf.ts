@@ -1,5 +1,13 @@
 import { jsPDF } from 'jspdf';
 
+export interface BookingPdfDriver {
+	name: string;
+	phone: string;
+	languages?: string | null;
+	licenseNumber?: string | null;
+	photoUrl?: string | null;
+}
+
 export interface BookingPdfPayload {
 	id?: string;
 	customerName: string;
@@ -16,6 +24,7 @@ export interface BookingPdfPayload {
 	quotedAmount?: string | null;
 	message?: string | null;
 	customerNote?: string | null;
+	driver?: BookingPdfDriver | null;
 }
 
 export interface BookingBrandInfo {
@@ -93,6 +102,10 @@ export function buildBookingWhatsAppUrl(
 		lines.push(`*Quoted Fare:* ${booking.quotedAmount.trim()}`);
 	}
 
+	if (booking.driver?.name) {
+		lines.push(`*Assigned Driver:* ${booking.driver.name} (${booking.driver.phone})`);
+	}
+
 	if (booking.customerNote?.trim()) {
 		lines.push('', `*Note:* ${booking.customerNote.trim()}`);
 	}
@@ -102,10 +115,67 @@ export function buildBookingWhatsAppUrl(
 	return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
-export function downloadBookingPdf(
+async function loadImageAsCircularPng(url: string, sizePx = 180): Promise<string | null> {
+	if (typeof window === 'undefined' || !url?.trim()) return null;
+	try {
+		const res = await fetch(url, { mode: 'cors' });
+		if (!res.ok) return null;
+		const blob = await res.blob();
+		const objectUrl = URL.createObjectURL(blob);
+
+		try {
+			const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+				const el = new Image();
+				el.onload = () => resolve(el);
+				el.onerror = reject;
+				el.src = objectUrl;
+			});
+
+			const canvas = document.createElement('canvas');
+			canvas.width = sizePx;
+			canvas.height = sizePx;
+			const ctx = canvas.getContext('2d');
+			if (!ctx) return null;
+
+			const radius = sizePx / 2;
+			const border = 6;
+			const innerRadius = radius - border;
+
+			// Draw circular clipped image (object-fit: cover)
+			ctx.save();
+			ctx.beginPath();
+			ctx.arc(radius, radius, innerRadius, 0, Math.PI * 2);
+			ctx.closePath();
+			ctx.clip();
+
+			const scale = Math.max((innerRadius * 2) / img.width, (innerRadius * 2) / img.height);
+			const drawW = img.width * scale;
+			const drawH = img.height * scale;
+			const dx = radius - drawW / 2;
+			const dy = radius - drawH / 2;
+			ctx.drawImage(img, dx, dy, drawW, drawH);
+			ctx.restore();
+
+			// Brand orange ring border
+			ctx.beginPath();
+			ctx.arc(radius, radius, innerRadius + border / 2, 0, Math.PI * 2);
+			ctx.strokeStyle = '#ea580c';
+			ctx.lineWidth = border;
+			ctx.stroke();
+
+			return canvas.toDataURL('image/png');
+		} finally {
+			URL.revokeObjectURL(objectUrl);
+		}
+	} catch {
+		return null;
+	}
+}
+
+export async function downloadBookingPdf(
 	booking: BookingPdfPayload,
 	brand: BookingBrandInfo
-): string {
+): Promise<string> {
 	const doc = new jsPDF({ unit: 'pt', format: 'a4' });
 	const pageWidth = doc.internal.pageSize.getWidth();
 	const margin = 44;
@@ -225,6 +295,61 @@ export function downloadBookingPdf(
 	doc.text(`STATUS: ${booking.status}`, pageWidth - margin - 16, y + 20, { align: 'right' });
 
 	y += 58;
+
+	// Assigned Driver Details
+	if (booking.driver?.name) {
+		drawSectionTitle('Assigned Driver Details');
+
+		const driverPhotoPng = booking.driver.photoUrl
+			? await loadImageAsCircularPng(booking.driver.photoUrl)
+			: null;
+
+		const driverLines: Array<{ label: string; value: string }> = [
+			{ label: 'Phone / WhatsApp:', value: booking.driver.phone },
+		];
+		if (booking.driver.languages?.trim()) {
+			driverLines.push({ label: 'Languages:', value: booking.driver.languages.trim() });
+		}
+		if (booking.driver.licenseNumber?.trim()) {
+			driverLines.push({ label: 'License No:', value: booking.driver.licenseNumber.trim() });
+		}
+
+		const cardHeight = Math.max(driverPhotoPng ? 78 : 54, 34 + driverLines.length * 16 + 12);
+		doc.setFillColor(250, 250, 250);
+		doc.setDrawColor(229, 231, 235);
+		doc.roundedRect(margin, y - 6, contentWidth, cardHeight, 6, 6, 'FD');
+
+		let textX = margin + 16;
+		if (driverPhotoPng) {
+			const photoSize = 56;
+			const photoY = y - 6 + (cardHeight - photoSize) / 2;
+			doc.addImage(driverPhotoPng, 'PNG', margin + 14, photoY, photoSize, photoSize);
+			textX = margin + 14 + photoSize + 16;
+		}
+
+		let lineY = y + 14;
+		doc.setFont('helvetica', 'bold');
+		doc.setFontSize(12);
+		doc.setTextColor(17, 24, 39);
+		doc.text(booking.driver.name, textX, lineY);
+		lineY += 17;
+
+		for (const item of driverLines) {
+			doc.setFont('helvetica', 'bold');
+			doc.setFontSize(9.5);
+			doc.setTextColor(107, 114, 128);
+			doc.text(item.label, textX, lineY);
+
+			const labelWidth = doc.getTextWidth(item.label) + 6;
+			doc.setFont('helvetica', 'normal');
+			doc.setFontSize(10);
+			doc.setTextColor(17, 24, 39);
+			doc.text(item.value, textX + labelWidth, lineY);
+			lineY += 16;
+		}
+
+		y += cardHeight + 12;
+	}
 
 	// Notes (Traveler requests & Personal note)
 	if (booking.message?.trim() || booking.customerNote?.trim()) {

@@ -4,6 +4,14 @@ import { getSiteSettings } from './site-settings';
 
 export type BookingEmailAction = 'QUOTE' | 'CONFIRM' | 'DECLINE';
 
+export interface BookingEmailDriver {
+	name: string;
+	phone: string;
+	languages?: string | null;
+	licenseNumber?: string | null;
+	photoUrl?: string | null;
+}
+
 export interface BookingEmailPayload {
 	id: string;
 	customerName: string;
@@ -18,6 +26,7 @@ export interface BookingEmailPayload {
 	kids: number;
 	message?: string | null;
 	quotedAmount?: string | null;
+	driver?: BookingEmailDriver | null;
 }
 
 function escapeHtml(text: string): string {
@@ -123,6 +132,31 @@ export async function sendBookingDecisionEmail(params: {
           <tr><td style="padding:5px 0;color:#71717a;">Passengers:</td><td style="padding:5px 0;font-weight:600;color:#111111;">${booking.adults} Adult(s)${booking.kids > 0 ? `, ${booking.kids} Child(ren)` : ''}</td></tr>
         </table>
       </div>
+
+      ${
+				booking.driver && action !== 'DECLINE'
+					? `<div style="margin-top:18px;padding:18px 20px;border-radius:14px;background:#fafafa;border:1px solid #e5e7eb;font-size:14px;">
+        <div style="font-weight:700;margin-bottom:10px;color:#111111;">Assigned Driver</div>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;color:#3f3f46;">
+          <tr>
+            ${
+							booking.driver.photoUrl && booking.driver.photoUrl.startsWith('https://')
+								? `<td style="width:68px;vertical-align:top;padding-right:14px;">
+              <img src="${escapeHtml(booking.driver.photoUrl)}" alt="${escapeHtml(booking.driver.name)}" width="56" height="56" style="width:56px;height:56px;border-radius:50%;object-fit:cover;border:2px solid ${escapeHtml(accent)};" />
+            </td>`
+								: ''
+						}
+            <td style="vertical-align:top;">
+              <div style="font-size:15px;font-weight:700;color:#111111;margin-bottom:4px;">${escapeHtml(booking.driver.name)}</div>
+              <div style="margin-bottom:3px;"><span style="color:#71717a;">Phone / WhatsApp:</span> <strong style="color:#111111;">${escapeHtml(booking.driver.phone)}</strong></div>
+              ${booking.driver.languages ? `<div style="margin-bottom:3px;"><span style="color:#71717a;">Languages:</span> ${escapeHtml(booking.driver.languages)}</div>` : ''}
+              ${booking.driver.licenseNumber ? `<div><span style="color:#71717a;">License No:</span> ${escapeHtml(booking.driver.licenseNumber)}</div>` : ''}
+            </td>
+          </tr>
+        </table>
+      </div>`
+					: ''
+			}
 
       <div style="margin-top:26px;padding-top:18px;border-top:1px solid #e5e7eb;font-size:13px;color:#52525b;line-height:1.6;">
         <strong style="color:#111111;">${escapeHtml(smtp.senderName)}</strong><br/>
